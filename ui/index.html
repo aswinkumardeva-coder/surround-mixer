@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surround Mixer</title>
+<style>
+  :root {
+    --bg: #14171a; --panel: #1c2024; --line: #2e343a; --text: #e8e6e1;
+    --dim: #8b9299; --live: #f2b134; --ok: #6fcf97; --bad: #ef6f6c;
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 24px; padding: 24px; max-width: 1000px; margin: auto; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0 0 10px; }
+  label { display: block; font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  select, button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; }
+  select { width: 100%; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button.primary { background: var(--live); color: #1a1405; border-color: var(--live); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+  .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  #status { font-size: 13px; margin-top: 10px; min-height: 2.6em; color: var(--dim); }
+  #status.ok { color: var(--ok); } #status.bad { color: var(--bad); }
+  input[type=range] { width: 100%; accent-color: var(--live); }
+  svg { width: 100%; height: auto; display: block; }
+  .spk rect, .spk circle { fill: var(--bg); stroke: var(--line); stroke-width: 2; transition: fill .1s, stroke .1s; }
+  .spk text { fill: var(--text); font-size: 14px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .spk { cursor: pointer; }
+  .spk.on rect, .spk.on circle { fill: var(--live); stroke: var(--live); }
+  .spk.on text { fill: #1a1405; }
+  .spk:focus-visible rect, .spk:focus-visible circle { stroke: var(--live); }
+  #dot { fill: var(--live); opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { .spk rect, .spk circle { transition: none; } }
+  button:disabled { opacity: .45; cursor: default; }
+  .dim { color: var(--dim); font-size: 13px; margin: 10px 0 6px; }
+  #time { font-size: 13px; color: var(--dim); margin-top: 6px; }
+  .ctl { display: grid; grid-template-columns: 72px 1fr 56px; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--dim); }
+  .ctl label { margin: 0; }
+  .trk { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-top: 12px; background: var(--bg); }
+  .trk.off { opacity: .5; }
+  .trk-head { display: flex; align-items: center; gap: 8px; }
+  .trk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .trk button { padding: 2px 9px; font-size: 13px; }
+  .trk button[aria-pressed="true"] { background: var(--live); color: #1a1405; border-color: var(--live); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Surround Mixer</h1>
+    <section>
+      <h2>Output device</h2>
+      <label for="dev">Stereo devices play a 5.1 downmix. 6-channel devices play true 5.1.</label>
+      <select id="dev"></select>
+      <div class="row">
+        <button class="primary" id="start">Start audio</button>
+        <button id="stop">Stop audio</button>
+      </div>
+      <div id="status" role="status"></div>
+    </section>
+    <section>
+      <h2>Stereo monitoring</h2>
+      <label for="mon">How 5.1 is folded down to your headphones</label>
+      <select id="mon">
+        <option value="binaural">Binaural (headphones)</option>
+        <option value="downmix">Plain downmix (ITU)</option>
+      </select>
+    </section>
+    <section>
+      <h2>Tracks</h2>
+      <div class="row" style="margin-top:0">
+        <button class="primary" id="open">Add audio files</button>
+        <button id="play" disabled>Play</button>
+      </div>
+      <input type="range" id="seek" min="0" max="1000" value="0" disabled aria-label="Seek position" style="margin-top:12px">
+      <div id="time">0:00 / 0:00</div>
+      <div class="dim" id="empty">No tracks yet. Add up to 16 mono or stereo files (MP3, WAV, FLAC, OGG, AAC). Each track gets its own level and surround position.</div>
+      <div id="tracks"></div>
+    </section>
+    <section>
+      <h2>Pan test</h2>
+      <label for="az">Azimuth: <span id="azv">0</span>°</label>
+      <input type="range" id="az" min="0" max="359" value="0">
+      <div class="row"><button id="panBtn">Play panned tone</button></div>
+    </section>
+  </div>
+  <section style="position:sticky;top:24px;align-self:start">
+    <h2>Speaker check</h2>
+    <svg id="room" viewBox="0 0 420 380" role="group" aria-label="5.1 speaker layout"></svg>
+    <div class="row">
+      <button id="seq">Identify each speaker</button>
+      <button id="quiet">Silence</button>
+    </div>
+  </section>
+</main>
+<script>
+const { invoke } = window.__TAURI__.core;
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+// SMPTE order: L R C LFE Ls Rs. Angles clockwise from front, matching the panner.
+const SPK = [
+  { n: "L", a: 330 }, { n: "R", a: 30 }, { n: "C", a: 0 },
+  { n: "LFE", a: 350, lfe: true }, { n: "Ls", a: 250 }, { n: "Rs", a: 110 },
+];
+const CX = 210, CY = 200, RAD = 150;
+const els = [];
+const room = $("room");
+
+function pos(a, r) { const t = a * Math.PI / 180; return [CX + r * Math.sin(t), CY - r * Math.cos(t)]; }
+function mk(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e); return e;
+}
+
+mk("circle", { cx: CX, cy: CY, r: RAD, fill: "none", stroke: "#2e343a", "stroke-dasharray": "4 6" }, room);
+mk("circle", { cx: CX, cy: CY, r: 10, fill: "#8b9299" }, room);
+const dot = mk("circle", { id: "dot", r: 8, cx: CX, cy: CY - RAD }, room);
+
+SPK.forEach((s, i) => {
+  const [x, y] = s.lfe ? [CX, CY - 70] : pos(s.a, RAD);
+  const g = mk("g", { class: "spk", tabindex: 0, role: "button", "aria-label": `Play tone on ${s.n}` }, room);
+  if (s.lfe) mk("rect", { x: x - 26, y: y - 16, width: 52, height: 32, rx: 4 }, g);
+  else mk("rect", { x: x - 22, y: y - 22, width: 44, height: 44, rx: 8 }, g);
+  const t = mk("text", { x, y }, g); t.textContent = s.n;
+  const play = () => run(() => invoke("test_channel", { channel: i }), i);
+  g.addEventListener("click", play);
+  g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
+  els.push(g);
+});
+
+function light(i) { els.forEach((e, k) => e.classList.toggle("on", k === i)); }
+function say(msg, cls = "") { const s = $("status"); s.textContent = msg; s.className = cls; }
+async function run(fn, lit = -1) {
+  try { await fn(); light(lit); } catch (e) { say(String(e), "bad"); }
+}
+
+async function loadDevices() {
+  const devs = await invoke("list_devices");
+  const sel = $("dev");
+  sel.innerHTML = "";
+  devs.forEach((d) => {
+    const o = document.createElement("option");
+    o.value = d.name;
+    o.textContent = `${d.name} (${d.max_channels} ch)`;
+    sel.appendChild(o);
+  });
+  if (!devs.length) say("No output devices found.", "bad");
+}
+
+$("start").onclick = async () => {
+  try {
+    const info = await invoke("start_engine", { device: $("dev").value || null });
+    await invoke("set_monitor", { binaural: $("mon").value === "binaural" });
+    running = true;
+    resetTracks();
+    say(info.stereo_monitor ? `Running: ${info.device}. Stereo monitoring (5.1 downmix) at ${info.sample_rate} Hz` : `Running: ${info.device}. 5.1 output, ${info.channels} channels at ${info.sample_rate} Hz`, "ok");
+  } catch (e) { say(String(e), "bad"); }
+};
+$("stop").onclick = () => run(async () => { await invoke("stop_engine"); running = false; resetTracks(); say("Audio stopped."); }, -1);
+$("quiet").onclick = () => run(() => invoke("silence"), -1);
+
+$("seq").onclick = async () => {
+  for (let i = 0; i < SPK.length; i++) {
+    try { await invoke("test_channel", { channel: i }); light(i); } catch (e) { say(String(e), "bad"); return; }
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  await run(() => invoke("silence"), -1);
+};
+
+function showDot() {
+  const a = +$("az").value; $("azv").textContent = a;
+  const [x, y] = pos(a, RAD);
+  dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.style.opacity = 1;
+}
+$("az").oninput = async () => {
+  showDot();
+  if (panning) try { await invoke("pan_test", { azimuth: +$("az").value }); } catch (e) { say(String(e), "bad"); }
+};
+let panning = false;
+$("panBtn").onclick = () => run(async () => { panning = true; showDot(); light(-1); await invoke("pan_test", { azimuth: +$("az").value }); });
+
+// ---- Tracks ----
+let running = false, dur = 0, isPlaying = false, scrubbing = false;
+const tracks = new Map(); // id -> { el, dots, duration, mute, solo }
+const COLORS = ["#6fcf97", "#f2b134", "#6aa9ff", "#e07bd0", "#ef6f6c", "#5fd4d4", "#b59cf0", "#d8d26a"];
+const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+
+function setTransport(on) { isPlaying = on; $("play").textContent = on ? "Pause" : "Play"; }
+
+function updateTransport() {
+  dur = Math.max(0, ...[...tracks.values()].map((t) => t.duration));
+  const has = tracks.size > 0;
+  $("play").disabled = !has; $("seek").disabled = !has;
+  $("empty").hidden = has;
+  if (!has) { setTransport(false); $("seek").value = 0; $("time").textContent = "0:00 / 0:00"; }
+}
+
+function resetTracks() {
+  tracks.forEach((t) => { t.el.remove(); t.dots.forEach((d) => d.remove()); });
+  tracks.clear();
+  updateTransport();
+}
+
+function refreshAudible() {
+  const anySolo = [...tracks.values()].some((t) => t.solo);
+  tracks.forEach((t) => {
+    const on = !t.mute && (!anySolo || t.solo);
+    t.el.classList.toggle("off", !on);
+    t.dots.forEach((d) => d.setAttribute("opacity", on ? 1 : 0.25));
+  });
+}
+
+async function pushTrack(id) {
+  const t = tracks.get(id);
+  if (!t) return;
+  const q = (c) => t.el.querySelector(c);
+  const db = +q(".g").value, c = +q(".c").value, w = +q(".w").value;
+  q(".gv").textContent = `${db} dB`; q(".cv").textContent = `${c}°`; q(".wv").textContent = `±${w}°`;
+  const [lx, ly] = pos(c - w, RAD), [rx, ry] = pos(c + w, RAD);
+  t.dots[0].setAttribute("cx", lx); t.dots[0].setAttribute("cy", ly);
+  t.dots[1].setAttribute("cx", rx); t.dots[1].setAttribute("cy", ry);
+  try { await invoke("set_track", { id, gainDb: db, center: c, width: w, mute: t.mute, solo: t.solo }); } catch (_) {}
+}
+
+function addTrackUI(info) {
+  const color = COLORS[info.id % COLORS.length];
+  const el = document.createElement("div");
+  el.className = "trk";
+  el.innerHTML = `
+    <div class="trk-head"><span class="swatch"></span><span class="trk-name"></span>
+      <button class="m" aria-pressed="false" aria-label="Mute">M</button>
+      <button class="s" aria-pressed="false" aria-label="Solo">S</button>
+      <button class="x" aria-label="Remove track">×</button></div>
+    <div class="ctl"><span>Level</span><input class="g" type="range" min="-40" max="6" step="0.5" value="-9" aria-label="Level"><span class="gv"></span></div>
+    <div class="ctl"><span>Position</span><input class="c" type="range" min="-180" max="180" value="0" aria-label="Position"><span class="cv"></span></div>
+    <div class="ctl"><span>Width</span><input class="w" type="range" min="10" max="110" value="30" aria-label="Width"><span class="wv"></span></div>`;
+  el.querySelector(".swatch").style.background = color;
+  const nm = el.querySelector(".trk-name");
+  nm.textContent = info.name; nm.title = info.name;
+  const dots = [0, 1].map(() => mk("circle", { r: 7, cx: CX, cy: CY - RAD, fill: color }, room));
+  const t = { el, dots, duration: info.duration, mute: false, solo: false };
+  tracks.set(info.id, t);
+  $("tracks").appendChild(el);
+
+  ["g", "c", "w"].forEach((k) => { el.querySelector("." + k).oninput = () => pushTrack(info.id); });
+  el.querySelector(".m").onclick = (e) => {
+    t.mute = !t.mute; e.currentTarget.setAttribute("aria-pressed", t.mute);
+    refreshAudible(); pushTrack(info.id);
+  };
+  el.querySelector(".s").onclick = (e) => {
+    t.solo = !t.solo; e.currentTarget.setAttribute("aria-pressed", t.solo);
+    refreshAudible(); pushTrack(info.id);
+  };
+  el.querySelector(".x").onclick = async () => {
+    try { await invoke("remove_track", { id: info.id }); } catch (e) { say(String(e), "bad"); return; }
+    el.remove(); dots.forEach((d) => d.remove()); tracks.delete(info.id);
+    updateTransport(); refreshAudible();
+  };
+  updateTransport(); refreshAudible();
+  return pushTrack(info.id);
+}
+
+$("open").onclick = async () => {
+  try {
+    let paths = await window.__TAURI__.dialog.open({
+      multiple: true,
+      filters: [{ name: "Audio", extensions: ["mp3", "wav", "flac", "ogg", "m4a", "aac"] }],
+    });
+    if (!paths) return;
+    if (!Array.isArray(paths)) paths = [paths];
+    if (!running) { await $("start").onclick(); if (!running) return; }
+    const failed = [];
+    for (let i = 0; i < paths.length; i++) {
+      say(`Loading ${i + 1} of ${paths.length}. Long files take a few seconds each.`);
+      try { await addTrackUI(await invoke("add_track", { path: paths[i] })); }
+      catch (e) { failed.push(String(e)); }
+    }
+    if (failed.length) say(failed[0] + (failed.length > 1 ? ` (and ${failed.length - 1} more failed)` : ""), "bad");
+    else say(`Added ${paths.length} track${paths.length > 1 ? "s" : ""}. Press Play.`, "ok");
+  } catch (e) { say(String(e), "bad"); }
+};
+
+$("play").onclick = async () => {
+  try { await invoke(isPlaying ? "pause" : "play"); setTransport(!isPlaying); }
+  catch (e) { say(String(e), "bad"); }
+};
+
+$("seek").oninput = () => {
+  scrubbing = true;
+  $("time").textContent = `${fmt($("seek").value / 1000 * dur)} / ${fmt(dur)}`;
+};
+$("seek").onchange = async () => {
+  try { await invoke("seek", { seconds: $("seek").value / 1000 * dur }); } catch (_) {}
+  scrubbing = false;
+};
+
+setInterval(async () => {
+  if (!running || !dur) return;
+  try {
+    const st = await invoke("track_status");
+    if (st.playing !== isPlaying) setTransport(st.playing);
+    if (!scrubbing) {
+      $("seek").value = Math.round(st.position / dur * 1000);
+      $("time").textContent = `${fmt(st.position)} / ${fmt(dur)}`;
+    }
+  } catch (_) {}
+}, 150);
+
+updateTransport();
+
+$("mon").onchange = () => invoke("set_monitor", { binaural: $("mon").value === "binaural" }).catch(() => {});
+
+loadDevices();
+</script>
+</body>
+</html>
